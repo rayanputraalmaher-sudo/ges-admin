@@ -1,8 +1,10 @@
 // Unified Real-Time Dispatch Engine (FIFO by onlineSince + Minimum Balance Gate)
+// With visible Firebase diagnostic banner for mobile troubleshooting
 (function () {
   const LS_KEY = 'ges_dispatch_local_v1';
   const bc = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('ges_dispatch_channel') : null;
   let fbDb = null;
+  let fbError = null;
   const listeners = new Set();
 
   function defaultData() {
@@ -38,8 +40,32 @@
     };
   }
 
+  function showToast(msg, isError = true) {
+    try {
+      let el = document.getElementById('ges-diag-banner');
+      if (!el) {
+        el = document.createElement('div');
+        el.id = 'ges-diag-banner';
+        el.style.cssText = 'position:fixed;left:12px;right:12px;bottom:12px;z-index:99999;padding:10px 14px;border-radius:14px;font-family:Inter,system-ui,sans-serif;font-size:12px;font-weight:700;box-shadow:0 10px 25px rgba(0,0,0,0.22);display:flex;align-items:center;justify-content:space-between;gap:10px;';
+        document.body.appendChild(el);
+      }
+      el.style.background = isError ? '#991B1B' : '#065F46';
+      el.style.color = '#FFFFFF';
+      el.innerHTML = '<span>' + msg + '</span><button type="button" style="background:rgba(255,255,255,0.2);border:none;color:#fff;border-radius:999px;padding:3px 9px;font-size:11px;cursor:pointer;" onclick="this.parentElement.remove()">Tutup</button>';
+    } catch (e) {}
+  }
+
+  function formatFbError(err) {
+    const raw = (err && (err.code || err.message)) ? String(err.code || err.message) : String(err);
+    if (/permission/i.test(raw)) {
+      return 'Firebase: Akses ditolak (Permission Denied). Buka Firebase Console → Realtime Database → tab Rules → ubah .read & .write jadi true → klik Publish.';
+    }
+    return 'Firebase Error: ' + raw;
+  }
+
   function isFirebaseReady() {
     return Boolean(
+      window.GES_CONFIG &&
       window.GES_CONFIG.USE_FIREBASE &&
       window.GES_CONFIG.firebaseConfig &&
       window.GES_CONFIG.firebaseConfig.databaseURL &&
@@ -68,26 +94,45 @@
 
   function notify(data) {
     listeners.forEach(fn => {
-      try { fn(data); } catch (e) {}
+      try { fn(data); } catch (e) { console.error(e); }
     });
+  }
+
+  function normalize(val) {
+    if (!val || typeof val !== 'object') return defaultData();
+    if (!val.drivers) val.drivers = {};
+    if (!val.orders) val.orders = {};
+    if (!val.settings) val.settings = Object.assign({}, window.GES_CONFIG.DEFAULT_SETTINGS);
+    return val;
   }
 
   function init() {
     if (isFirebaseReady()) {
-      if (!firebase.apps.length) firebase.initializeApp(window.GES_CONFIG.firebaseConfig);
-      fbDb = firebase.database();
-      fbDb.ref('/').on('value', snap => {
-        const val = snap.val();
-        if (!val) {
-          const seed = defaultData();
-          fbDb.ref('/').set(seed);
-        } else {
-          if (!val.drivers) val.drivers = {};
-          if (!val.orders) val.orders = {};
-          if (!val.settings) val.settings = Object.assign({}, window.GES_CONFIG.DEFAULT_SETTINGS);
-          notify(val);
-        }
-      });
+      try {
+        if (!firebase.apps.length) firebase.initializeApp(window.GES_CONFIG.firebaseConfig);
+        fbDb = firebase.database();
+        fbDb.ref('/').on('value', snap => {
+          fbError = null;
+          const val = snap.val();
+          if (!val) {
+            const seed = defaultData();
+            fbDb.ref('/').set(seed).catch(err => {
+              fbError = err;
+              showToast(formatFbError(err), true);
+            });
+            notify(seed);
+          } else {
+            notify(normalize(val));
+          }
+        }, err => {
+          fbError = err;
+          console.error('Firebase listen error:', err);
+          showToast(formatFbError(err), true);
+        });
+      } catch (err) {
+        fbError = err;
+        showToast(formatFbError(err), true);
+      }
     } else {
       if (bc) bc.onmessage = () => notify(loadLocal());
       window.addEventListener('storage', e => {
@@ -98,19 +143,27 @@
 
   async function readAll() {
     if (fbDb) {
-      const snap = await fbDb.ref('/').once('value');
-      const val = snap.val() || defaultData();
-      if (!val.drivers) val.drivers = {};
-      if (!val.orders) val.orders = {};
-      if (!val.settings) val.settings = Object.assign({}, window.GES_CONFIG.DEFAULT_SETTINGS);
-      return val;
+      try {
+        const snap = await fbDb.ref('/').once('value');
+        const val = snap.val();
+        if (!val) return defaultData();
+        return normalize(val);
+      } catch (err) {
+        showToast(formatFbError(err), true);
+        throw err;
+      }
     }
     return loadLocal();
   }
 
   async function writeAll(data) {
     if (fbDb) {
-      await fbDb.ref('/').set(data);
+      try {
+        await fbDb.ref('/').set(data);
+      } catch (err) {
+        showToast(formatFbError(err), true);
+        throw err;
+      }
     } else {
       saveLocal(data, true);
     }
@@ -118,14 +171,15 @@
 
   async function subscribe(fn) {
     listeners.add(fn);
-    const data = await readAll();
-    fn(data);
+    try {
+      const data = await readAll();
+      fn(data);
+    } catch (e) {
+      // Error already surfaced via banner
+    }
     return () => listeners.delete(fn);
   }
 
-  // FIFO Eligible Driver Queue:
-  // Registered + active + online + not busy + balance >= minDriverBalance
-  // Sorted strictly by onlineSince ASC (siapa lebih dulu online mendapat tawaran pertama!)
   function getEligibleDrivers(data, excludeIds) {
     const minBal = Number((data.settings && data.settings.minDriverBalance) || 20000);
     const excluded = new Set(excludeIds || []);
@@ -248,7 +302,6 @@
     order.status = status;
     if ((status === 'completed' || status === 'cancelled') && order.assignedDriverId && data.drivers[order.assignedDriverId]) {
       data.drivers[order.assignedDriverId].busyOrderId = null;
-      // Rotate FIFO timestamp back to end of line after finishing trip
       if (status === 'completed') data.drivers[order.assignedDriverId].onlineSince = Date.now();
     }
     if (status === 'cancelled') {
@@ -262,10 +315,14 @@
   async function setDriverOnline(driverId, isOnline) {
     const data = await readAll();
     const d = data.drivers[driverId];
-    if (!d) return null;
+    if (!d) {
+      showToast('Data driver tidak ditemukan di database.', true);
+      return null;
+    }
     d.online = Boolean(isOnline);
     d.onlineSince = d.online ? Date.now() : null;
     await writeAll(data);
+    showToast(d.online ? 'Status diubah: ONLINE' : 'Status diubah: OFFLINE', false);
     return d;
   }
 
@@ -283,6 +340,7 @@
       pin: '1234'
     }, prev, driverObj);
     await writeAll(data);
+    showToast('Driver berhasil disimpan!', false);
     return data.drivers[id];
   }
 
@@ -292,13 +350,47 @@
     if (!d) return null;
     d.balance = Math.max(0, Number(d.balance || 0) + Number(delta || 0));
     await writeAll(data);
+    showToast('Saldo driver diperbarui!', false);
     return d;
+  }
+
+  async function setDriverBalance(driverId, newBal) {
+    const data = await readAll();
+    const d = data.drivers[driverId];
+    if (!d) return null;
+    d.balance = Math.max(0, Number(newBal || 0));
+    await writeAll(data);
+    showToast('Saldo driver berhasil diatur!', false);
+    return d;
+  }
+
+  async function deleteDriver(driverId) {
+    const data = await readAll();
+    if (!data.drivers[driverId]) return null;
+    delete data.drivers[driverId];
+    await writeAll(data);
+    showToast('Driver dihapus.', false);
+    return true;
+  }
+
+  async function deleteOrder(orderId) {
+    const data = await readAll();
+    if (!data.orders[orderId]) return null;
+    const ord = data.orders[orderId];
+    if (ord.assignedDriverId && data.drivers[ord.assignedDriverId] && data.drivers[ord.assignedDriverId].busyOrderId === orderId) {
+      data.drivers[ord.assignedDriverId].busyOrderId = null;
+    }
+    delete data.orders[orderId];
+    await writeAll(data);
+    showToast('Order dihapus.', false);
+    return true;
   }
 
   async function saveSettings(newSettings) {
     const data = await readAll();
     data.settings = Object.assign({}, data.settings, newSettings);
     await writeAll(data);
+    showToast('Pengaturan operator tersimpan!', false);
     return data.settings;
   }
 
@@ -306,7 +398,6 @@
     return 'Rp ' + Math.round(Number(n) || 0).toLocaleString('id-ID');
   }
 
-  // Synthesized ringtone alert for driver incoming offer (no audio file required!)
   function playOfferRing() {
     try {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
@@ -344,6 +435,9 @@
     setDriverOnline,
     saveDriver,
     adjustDriverBalance,
+    setDriverBalance,
+    deleteDriver,
+    deleteOrder,
     saveSettings,
     fmtRp,
     playOfferRing
