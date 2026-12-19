@@ -16,35 +16,76 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
 </head>
-<body class="pb-12">
+<body class="pb-12 bg-[#F4F6FA]">
   <header class="navy-grad text-white px-4 pt-5 pb-10">
     <div class="max-w-3xl mx-auto flex items-center justify-between">
       <div class="flex items-center gap-3">
         <img src="logo-192.png" alt="Logo" class="w-10 h-10 rounded-full bg-white p-0.5" />
         <div>
           <h1 class="font-extrabold text-lg leading-tight">Panel Operator / Admin</h1>
-          <p class="text-xs text-white/75">Go Exspress Sangkura · Manajemen Driver & Tarif</p>
+          <p class="text-xs text-white/75">Go Exspress Sangkura · Tarif, Top Up, Dering &amp; KYC</p>
         </div>
       </div>
     </div>
   </header>
 
   <main class="max-w-3xl mx-auto px-4 -mt-6 space-y-4">
-    <!-- Operator Settings -->
+    <!-- Operator Settings + Ringtone -->
     <div class="bg-white rounded-[24px] shadow-card p-5 space-y-3">
-      <h2 class="text-sm font-extrabold text-[#0D254F]">Pengaturan Operator</h2>
+      <h2 class="text-sm font-extrabold text-[#0D254F]">Pengaturan Operator &amp; Suara Dering Driver</h2>
       <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
         <div><label class="text-slate-500 font-semibold">Tarif / KM (Rp)</label><input id="s-rate" type="number" class="w-full mt-1 bg-slate-50 border rounded-xl px-3 py-2 font-bold" /></div>
         <div><label class="text-slate-500 font-semibold">Komisi (%)</label><input id="s-comm" type="number" class="w-full mt-1 bg-slate-50 border rounded-xl px-3 py-2 font-bold" /></div>
         <div><label class="text-slate-500 font-semibold">Min. Saldo (Rp)</label><input id="s-minbal" type="number" class="w-full mt-1 bg-slate-50 border rounded-xl px-3 py-2 font-bold" /></div>
         <div><label class="text-slate-500 font-semibold">Timeout Tawar (dtk)</label><input id="s-timeout" type="number" class="w-full mt-1 bg-slate-50 border rounded-xl px-3 py-2 font-bold" /></div>
       </div>
-      <button type="button" id="btn-save-settings" class="px-5 py-2 rounded-full bg-[#0D254F] text-white text-xs font-bold">Simpan Pengaturan</button>
+      <div class="flex flex-wrap items-end gap-2 pt-1 text-xs">
+        <div class="flex-1 min-w-[180px]">
+          <label class="text-slate-500 font-semibold">Suara Dering Order Masuk (Driver)</label>
+          <select id="s-ringtone" class="w-full mt-1 bg-slate-50 border rounded-xl px-3 py-2 font-bold">
+            <option value="chime">Klasik (Chime)</option>
+            <option value="urgent">Cepat (Urgent)</option>
+            <option value="double">Ganda (Double Bell)</option>
+            <option value="soft">Lembut (Soft)</option>
+            <option value="siren">Sirine Halus</option>
+          </select>
+        </div>
+        <button type="button" id="btn-test-admin-ring" class="px-4 py-2 rounded-full bg-orange-50 border border-orange-200 text-[#F06A14] font-bold">🔔 Tes</button>
+        <button type="button" id="btn-save-settings" class="px-5 py-2 rounded-full bg-[#0D254F] text-white font-bold">Simpan Pengaturan</button>
+      </div>
     </div>
 
-    <!-- Add Driver -->
+    <!-- Payment Account Settings (GoPay / OVO / QRIS) -->
     <div class="bg-white rounded-[24px] shadow-card p-5 space-y-3">
-      <h2 class="text-sm font-extrabold text-[#0D254F]">Tambah Driver Baru</h2>
+      <h2 class="text-sm font-extrabold text-[#0D254F]">Rekening Top Up Driver (GoPay / OVO / QRIS)</h2>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+        <div><label class="text-slate-500 font-semibold">No. GoPay</label><input id="p-gopay" type="tel" placeholder="0812..." class="w-full mt-1 bg-slate-50 border rounded-xl px-3 py-2 font-bold" /></div>
+        <div><label class="text-slate-500 font-semibold">No. OVO</label><input id="p-ovo" type="tel" placeholder="0812..." class="w-full mt-1 bg-slate-50 border rounded-xl px-3 py-2 font-bold" /></div>
+        <div><label class="text-slate-500 font-semibold">Nama Merchant QRIS</label><input id="p-qris-name" type="text" placeholder="Go Exspress Sangkura" class="w-full mt-1 bg-slate-50 border rounded-xl px-3 py-2 font-bold" /></div>
+        <div>
+          <label class="text-slate-500 font-semibold">Upload Gambar QRIS</label>
+          <input id="p-qris-file" type="file" accept="image/*" class="w-full mt-1 text-[11px] file:mr-2 file:py-1.5 file:px-3 file:rounded-full file:border-0 file:bg-[#F06A14] file:text-white file:text-[10.5px] file:font-bold" />
+        </div>
+      </div>
+      <div id="p-qris-preview" class="hidden"></div>
+      <button type="button" id="btn-save-pay" class="px-5 py-2 rounded-full orange-grad text-white text-xs font-bold">Simpan Rekening Top Up</button>
+    </div>
+
+    <!-- Pending Top-Up Requests -->
+    <div class="bg-white rounded-[24px] shadow-card p-5 space-y-3">
+      <h2 class="text-sm font-extrabold text-[#0D254F]">Permintaan Top Up Saldo Driver</h2>
+      <div id="topup-req-list" class="space-y-2 text-xs"></div>
+    </div>
+
+    <!-- Pending Driver Registrations (KYC) -->
+    <div class="bg-white rounded-[24px] shadow-card p-5 space-y-3">
+      <h2 class="text-sm font-extrabold text-[#0D254F]">Verifikasi Pendaftaran Driver Baru (KYC)</h2>
+      <div id="pending-drv-list" class="space-y-3 text-xs"></div>
+    </div>
+
+    <!-- Add Driver Manually -->
+    <div class="bg-white rounded-[24px] shadow-card p-5 space-y-3">
+      <h2 class="text-sm font-extrabold text-[#0D254F]">Tambah Driver Baru (Manual)</h2>
       <div class="grid grid-cols-1 sm:grid-cols-4 gap-2.5 text-xs">
         <input id="nd-name" type="text" placeholder="Nama Driver" class="bg-slate-50 border rounded-xl px-3 py-2" />
         <input id="nd-phone" type="tel" placeholder="No. HP/WA" class="bg-slate-50 border rounded-xl px-3 py-2" />
@@ -54,9 +95,9 @@
       <button type="button" id="btn-add-drv" class="px-5 py-2 rounded-full orange-grad text-white text-xs font-bold">+ Daftarkan Driver</button>
     </div>
 
-    <!-- Driver List & Top-Up -->
+    <!-- Driver List & Top-Up / Edit / Delete -->
     <div class="bg-white rounded-[24px] shadow-card p-5 space-y-3">
-      <h2 class="text-sm font-extrabold text-[#0D254F]">Daftar Driver & Antrean FIFO</h2>
+      <h2 class="text-sm font-extrabold text-[#0D254F]">Daftar Driver Aktif &amp; Antrean FIFO</h2>
       <div id="drv-list" class="space-y-2.5"></div>
     </div>
 
@@ -70,14 +111,32 @@
   <script src="js/config.js"></script>
   <script src="js/dispatch-db.js"></script>
   <script>
+    let latestQrisImg = '';
+
+    document.getElementById('btn-test-admin-ring').onclick = () => {
+      GES_DB.playOfferRing(document.getElementById('s-ringtone').value);
+    };
     document.getElementById('btn-save-settings').onclick = async () => {
       await GES_DB.saveSettings({
         ratePerKm: Number(document.getElementById('s-rate').value) || 7500,
         commissionPct: Number(document.getElementById('s-comm').value) || 15,
         minDriverBalance: Number(document.getElementById('s-minbal').value) || 20000,
-        offerTimeoutSec: Number(document.getElementById('s-timeout').value) || 25
+        offerTimeoutSec: Number(document.getElementById('s-timeout').value) || 25,
+        ringtone: document.getElementById('s-ringtone').value
       });
-      alert('Pengaturan operator disimpan!');
+    };
+    document.getElementById('btn-save-pay').onclick = async () => {
+      const f = document.getElementById('p-qris-file').files[0];
+      let img = latestQrisImg;
+      if (f) img = await GES_DB.compressImageToDataUrl(f, 520, 0.78);
+      await GES_DB.saveSettings({
+        payment: {
+          gopay: document.getElementById('p-gopay').value.trim(),
+          ovo: document.getElementById('p-ovo').value.trim(),
+          qrisName: document.getElementById('p-qris-name').value.trim() || 'Go Exspress Sangkura',
+          qrisImg: img
+        }
+      });
     };
     document.getElementById('btn-add-drv').onclick = async () => {
       const name = document.getElementById('nd-name').value.trim();
@@ -85,7 +144,7 @@
       const vehicle = document.getElementById('nd-veh').value.trim() || 'Mobil Operasional';
       const balance = Number(document.getElementById('nd-bal').value) || 0;
       if (!name || !phone) return alert('Isi Nama dan No. HP Driver');
-      await GES_DB.saveDriver({ name, phone, vehicle, balance });
+      await GES_DB.saveDriver({ name, phone, vehicle, balance, verified: true, active: true });
       document.getElementById('nd-name').value = '';
       document.getElementById('nd-phone').value = '';
       document.getElementById('nd-veh').value = '';
@@ -96,16 +155,72 @@
       document.getElementById('s-comm').value = data.settings.commissionPct;
       document.getElementById('s-minbal').value = data.settings.minDriverBalance;
       document.getElementById('s-timeout').value = data.settings.offerTimeoutSec;
+      document.getElementById('s-ringtone').value = data.settings.ringtone || 'chime';
 
+      const pay = data.settings.payment || {};
+      document.getElementById('p-gopay').value = pay.gopay || '';
+      document.getElementById('p-ovo').value = pay.ovo || '';
+      document.getElementById('p-qris-name').value = pay.qrisName || 'Go Exspress Sangkura';
+      latestQrisImg = pay.qrisImg || '';
+      const qp = document.getElementById('p-qris-preview');
+      if (latestQrisImg) {
+        qp.classList.remove('hidden');
+        qp.innerHTML = `<img src="${latestQrisImg}" alt="QRIS" class="w-28 h-28 object-contain rounded-xl border bg-white p-1" />`;
+      } else { qp.classList.add('hidden'); }
+
+      // Pending Top-Up Requests
+      const topups = Object.values(data.topupRequests || {}).filter(r => r.status === 'pending').sort((a,b) => b.createdAt - a.createdAt);
+      document.getElementById('topup-req-list').innerHTML = topups.length
+        ? topups.map(r => `
+            <div class="border border-orange-200 bg-orange-50/60 rounded-2xl p-3 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p class="font-extrabold text-[#0D254F]">${r.driverName} · ${r.method} · <span class="text-[#F06A14]">${GES_DB.fmtRp(r.amount)}</span></p>
+                <p class="text-[10.5px] text-slate-600">${r.note || 'Tanpa catatan'}</p>
+              </div>
+              <div class="flex gap-1.5">
+                <button data-app-top="${r.id}" class="px-3 py-1 rounded-full bg-emerald-600 text-white font-bold">Setujui</button>
+                <button data-rej-top="${r.id}" class="px-3 py-1 rounded-full bg-red-50 text-red-600 border border-red-200 font-bold">Tolak</button>
+              </div>
+            </div>`).join('')
+        : '<p class="text-slate-400">Tidak ada permintaan top-up menunggu.</p>';
+      document.querySelectorAll('[data-app-top]').forEach(b => b.onclick = () => GES_DB.approveTopupRequest(b.dataset.appTop));
+      document.querySelectorAll('[data-rej-top]').forEach(b => b.onclick = () => GES_DB.rejectTopupRequest(b.dataset.rejTop));
+
+      // Pending Driver KYC
+      const allDrivers = Object.values(data.drivers || {});
+      const pendingDrvs = allDrivers.filter(d => d.verified === false);
+      document.getElementById('pending-drv-list').innerHTML = pendingDrvs.length
+        ? pendingDrvs.map(d => `
+            <div class="border border-amber-200 bg-amber-50/50 rounded-2xl p-3 space-y-2.5">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p class="font-extrabold text-[#0D254F]">${d.name} · <span class="text-[#F06A14]">${d.plate || d.vehicle}</span></p>
+                  <p class="text-[10.5px] text-slate-500">${d.vehicle || ''}</p>
+                </div>
+                <div class="flex gap-1.5">
+                  <button data-app-drv="${d.id}" class="px-3 py-1 rounded-full bg-emerald-600 text-white font-bold">Setujui</button>
+                  <button data-del-drv="${d.id}" class="px-3 py-1 rounded-full bg-red-50 text-red-600 border border-red-200 font-bold">Tolak/Hapus</button>
+                </div>
+              </div>
+              <div class="grid grid-cols-3 gap-2 text-center text-[10px] font-bold text-slate-600">
+                <div>${d.photoSelfie ? `<img src="${d.photoSelfie}" class="w-full h-24 object-cover rounded-xl border bg-white" />` : '<div class="h-24 bg-slate-100 rounded-xl"></div>'}<p class="mt-1">Foto Diri</p></div>
+                <div>${d.photoVehicle ? `<img src="${d.photoVehicle}" class="w-full h-24 object-cover rounded-xl border bg-white" />` : '<div class="h-24 bg-slate-100 rounded-xl"></div>'}<p class="mt-1">Kendaraan &amp; Plat</p></div>
+                <div>${d.photoStnk ? `<img src="${d.photoStnk}" class="w-full h-24 object-cover rounded-xl border bg-white" />` : '<div class="h-24 bg-slate-100 rounded-xl"></div>'}<p class="mt-1">STNK</p></div>
+              </div>
+            </div>`).join('')
+        : '<p class="text-slate-400">Tidak ada pendaftaran driver baru menunggu verifikasi.</p>';
+      document.querySelectorAll('[data-app-drv]').forEach(b => b.onclick = () => GES_DB.approveDriver(b.dataset.appDrv));
+
+      // Active Drivers
       const eligible = GES_DB.getEligibleDrivers(data, []);
-      const drivers = Object.values(data.drivers || {});
-      document.getElementById('drv-list').innerHTML = drivers.map(d => {
+      const activeDrvs = allDrivers.filter(d => d.verified !== false);
+      document.getElementById('drv-list').innerHTML = activeDrvs.map(d => {
         const qIdx = eligible.findIndex(x => x.id === d.id);
         return `
           <div class="border border-slate-200 rounded-2xl p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
             <div>
               <p class="font-extrabold text-[#0D254F]">${d.name} <span class="font-normal text-slate-500">· ${d.vehicle}</span></p>
-              <p class="text-slate-500">${d.phone} · Saldo: <strong class="text-emerald-700">${GES_DB.fmtRp(d.balance)}</strong> · ${d.online ? (qIdx>=0 ? `<span class="text-emerald-600 font-bold">ONLINE (#${qIdx+1})</span>` : '<span class="text-amber-600 font-bold">ONLINE (Sibuk/Saldo kurang)</span>') : '<span class="text-slate-400">Offline</span>'}</p>
+              <p class="text-slate-500">${d.phone || '-'} · Saldo: <strong class="text-emerald-700">${GES_DB.fmtRp(d.balance)}</strong> · ${d.online ? (qIdx>=0 ? `<span class="text-emerald-600 font-bold">ONLINE (#${qIdx+1})</span>` : '<span class="text-amber-600 font-bold">ONLINE (Sibuk/Saldo kurang)</span>') : '<span class="text-slate-400">Offline</span>'}</p>
             </div>
             <div class="flex flex-wrap gap-1.5">
               <button data-topup="${d.id}" data-amt="50000" class="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 font-bold border border-emerald-200">+50rb</button>
@@ -119,27 +234,21 @@
       document.querySelectorAll('[data-edit-drv]').forEach(b => b.onclick = async () => {
         const d = data.drivers[b.dataset.editDrv];
         if (!d) return;
-        const name = prompt('Edit Nama Driver:', d.name);
-        if (name === null) return;
-        const phone = prompt('Edit No. HP/WA:', d.phone);
-        if (phone === null) return;
-        const vehicle = prompt('Edit Mobil & Plat:', d.vehicle);
-        if (vehicle === null) return;
-        const balStr = prompt('Edit Saldo (Rp):', d.balance);
-        if (balStr === null) return;
-        await GES_DB.saveDriver({ id: d.id, name: name.trim() || d.name, phone: phone.trim() || d.phone, vehicle: vehicle.trim() || d.vehicle, balance: Math.max(0, Number(balStr) || 0) });
+        const name = prompt('Edit Nama Driver:', d.name); if (name === null) return;
+        const phone = prompt('Edit No. HP/WA:', d.phone || ''); if (phone === null) return;
+        const vehicle = prompt('Edit Mobil & Plat:', d.vehicle || ''); if (vehicle === null) return;
+        const balStr = prompt('Edit Saldo (Rp):', d.balance); if (balStr === null) return;
+        await GES_DB.saveDriver({ id: d.id, name: name.trim() || d.name, phone: phone.trim(), vehicle: vehicle.trim() || d.vehicle, balance: Math.max(0, Number(balStr) || 0) });
       });
       document.querySelectorAll('[data-del-drv]').forEach(b => b.onclick = async () => {
         const d = data.drivers[b.dataset.delDrv];
         if (!d) return;
-        if (confirm(`Hapus driver "${d.name}" secara permanen?`)) {
-          await GES_DB.deleteDriver(d.id);
-        }
+        if (confirm(`Hapus driver "${d.name}" secara permanen?`)) await GES_DB.deleteDriver(d.id);
       });
 
       const orders = Object.values(data.orders || {}).sort((a,b) => b.createdAt - a.createdAt);
       document.getElementById('ord-list').innerHTML = orders.length
-        ? orders.map(o => `<div class="border border-slate-200 bg-slate-50 rounded-xl p-2.5 flex items-center justify-between gap-2"><div class="min-w-0"><p class="font-bold text-[#0D254F]">${o.customerName} (${o.status})</p><p class="text-slate-500 truncate">${o.pickup.label} → ${o.dropoff.label}</p><p class="text-[10px] text-slate-400">${o.assignedDriverName || (o.offeredDriverId ? 'Ditawarkan ke ' + (data.drivers[o.offeredDriverId]?.name || o.offeredDriverId) : '-')}</p></div><div class="text-right shrink-0 flex items-center gap-2"><div><p class="font-extrabold text-[#F06A14]">${GES_DB.fmtRp(o.total)}</p></div><button data-del-ord="${o.id}" class="px-2 py-1 rounded-full bg-red-50 text-red-600 font-bold border border-red-200 text-[10px]">Hapus</button></div></div>`).join('')
+        ? orders.map(o => `<div class="border border-slate-200 bg-slate-50 rounded-xl p-2.5 flex items-center justify-between gap-2"><div class="min-w-0"><p class="font-bold text-[#0D254F]">${o.customerName} (${o.status})</p><p class="text-slate-500 truncate">${o.pickup.label} → ${o.dropoff.label}</p><p class="text-[10px] text-slate-400">${o.assignedDriverName || (o.offeredDriverId ? 'Ditawarkan ke ' + (data.drivers[o.offeredDriverId]?.name || o.offeredDriverId) : '-')}</p></div><div class="text-right shrink-0 flex items-center gap-2"><p class="font-extrabold text-[#F06A14]">${GES_DB.fmtRp(o.total)}</p><button data-del-ord="${o.id}" class="px-2 py-1 rounded-full bg-red-50 text-red-600 font-bold border border-red-200 text-[10px]">Hapus</button></div></div>`).join('')
         : '<p class="text-slate-400">Belum ada pesanan masuk.</p>';
       document.querySelectorAll('[data-del-ord]').forEach(b => b.onclick = async () => { if (confirm('Hapus riwayat order ini?')) await GES_DB.deleteOrder(b.dataset.delOrd); });
     });
