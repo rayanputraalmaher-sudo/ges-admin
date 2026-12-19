@@ -1,10 +1,13 @@
-const CACHE = 'ges-admin-v3';
-const ASSETS = ['./', './index.html', './css/styles.css', './js/config.js', './js/dispatch-db.js', './manifest.webmanifest'];
+const CACHE = 'ges-admin-v4';
+const ASSETS = ['./', './index.html', './css/styles.css', './js/config.js', './js/dispatch-db.js', './manifest.webmanifest', './logo-192.png', './logo.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS)).catch(()=>{}));
   self.skipWaiting();
 });
-self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
+self.addEventListener('activate', e => {
+  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))));
+  self.clients.claim();
+});
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET') return;
   e.respondWith(fetch(e.request).catch(() => caches.match(e.request)));
