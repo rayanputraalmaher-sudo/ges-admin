@@ -107,18 +107,41 @@
               <p class="font-extrabold text-[#0D254F]">${d.name} <span class="font-normal text-slate-500">· ${d.vehicle}</span></p>
               <p class="text-slate-500">${d.phone} · Saldo: <strong class="text-emerald-700">${GES_DB.fmtRp(d.balance)}</strong> · ${d.online ? (qIdx>=0 ? `<span class="text-emerald-600 font-bold">ONLINE (#${qIdx+1})</span>` : '<span class="text-amber-600 font-bold">ONLINE (Sibuk/Saldo kurang)</span>') : '<span class="text-slate-400">Offline</span>'}</p>
             </div>
-            <div class="flex gap-1.5">
-              <button data-topup="${d.id}" data-amt="50000" class="px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 font-bold border border-emerald-200">+50rb</button>
-              <button data-topup="${d.id}" data-amt="100000" class="px-3 py-1 rounded-full bg-emerald-600 text-white font-bold">+100rb</button>
+            <div class="flex flex-wrap gap-1.5">
+              <button data-topup="${d.id}" data-amt="50000" class="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 font-bold border border-emerald-200">+50rb</button>
+              <button data-topup="${d.id}" data-amt="100000" class="px-2.5 py-1 rounded-full bg-emerald-600 text-white font-bold">+100rb</button>
+              <button data-edit-drv="${d.id}" class="px-2.5 py-1 rounded-full bg-slate-100 text-[#0D254F] font-bold border border-slate-300">Edit</button>
+              <button data-del-drv="${d.id}" class="px-2.5 py-1 rounded-full bg-red-50 text-red-600 font-bold border border-red-200">Hapus</button>
             </div>
           </div>`;
       }).join('');
       document.querySelectorAll('[data-topup]').forEach(b => b.onclick = () => GES_DB.adjustDriverBalance(b.dataset.topup, Number(b.dataset.amt)));
+      document.querySelectorAll('[data-edit-drv]').forEach(b => b.onclick = async () => {
+        const d = data.drivers[b.dataset.editDrv];
+        if (!d) return;
+        const name = prompt('Edit Nama Driver:', d.name);
+        if (name === null) return;
+        const phone = prompt('Edit No. HP/WA:', d.phone);
+        if (phone === null) return;
+        const vehicle = prompt('Edit Mobil & Plat:', d.vehicle);
+        if (vehicle === null) return;
+        const balStr = prompt('Edit Saldo (Rp):', d.balance);
+        if (balStr === null) return;
+        await GES_DB.saveDriver({ id: d.id, name: name.trim() || d.name, phone: phone.trim() || d.phone, vehicle: vehicle.trim() || d.vehicle, balance: Math.max(0, Number(balStr) || 0) });
+      });
+      document.querySelectorAll('[data-del-drv]').forEach(b => b.onclick = async () => {
+        const d = data.drivers[b.dataset.delDrv];
+        if (!d) return;
+        if (confirm(`Hapus driver "${d.name}" secara permanen?`)) {
+          await GES_DB.deleteDriver(d.id);
+        }
+      });
 
       const orders = Object.values(data.orders || {}).sort((a,b) => b.createdAt - a.createdAt);
       document.getElementById('ord-list').innerHTML = orders.length
-        ? orders.map(o => `<div class="border border-slate-100 bg-slate-50 rounded-xl p-2.5 flex justify-between gap-2"><div><p class="font-bold text-[#0D254F]">${o.customerName} (${o.status})</p><p class="text-slate-500">${o.pickup.label} → ${o.dropoff.label}</p></div><div class="text-right shrink-0"><p class="font-extrabold text-[#F06A14]">${GES_DB.fmtRp(o.total)}</p><p class="text-[10px] text-slate-400">${o.assignedDriverName || (o.offeredDriverId ? 'Ditawarkan ke ' + (data.drivers[o.offeredDriverId]?.name || o.offeredDriverId) : '-')}</p></div></div>`).join('')
+        ? orders.map(o => `<div class="border border-slate-200 bg-slate-50 rounded-xl p-2.5 flex items-center justify-between gap-2"><div class="min-w-0"><p class="font-bold text-[#0D254F]">${o.customerName} (${o.status})</p><p class="text-slate-500 truncate">${o.pickup.label} → ${o.dropoff.label}</p><p class="text-[10px] text-slate-400">${o.assignedDriverName || (o.offeredDriverId ? 'Ditawarkan ke ' + (data.drivers[o.offeredDriverId]?.name || o.offeredDriverId) : '-')}</p></div><div class="text-right shrink-0 flex items-center gap-2"><div><p class="font-extrabold text-[#F06A14]">${GES_DB.fmtRp(o.total)}</p></div><button data-del-ord="${o.id}" class="px-2 py-1 rounded-full bg-red-50 text-red-600 font-bold border border-red-200 text-[10px]">Hapus</button></div></div>`).join('')
         : '<p class="text-slate-400">Belum ada pesanan masuk.</p>';
+      document.querySelectorAll('[data-del-ord]').forEach(b => b.onclick = async () => { if (confirm('Hapus riwayat order ini?')) await GES_DB.deleteOrder(b.dataset.delOrd); });
     });
   </script>
   <script>if('serviceWorker' in navigator){window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));}</script>

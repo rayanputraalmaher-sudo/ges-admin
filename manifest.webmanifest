@@ -2,7 +2,7 @@
   "name": "GES Admin \u2014 Go Exspress Sangkura",
   "short_name": "GES Admin",
   "description": "Panel Operator Admin Go Exspress Sangkura.",
-  "start_url": "./index.html",
+  "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "background_color": "#F4F6FA",
@@ -30,5 +30,6 @@
       "type": "image/png",
       "purpose": "maskable"
     }
-  ]
+  ],
+  "id": "/ges-admin/"
 }
