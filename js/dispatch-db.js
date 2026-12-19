@@ -1,24 +1,28 @@
-// Unified Real-Time Dispatch Engine (FIFO by onlineSince + Minimum Balance Gate)
-// With visible Firebase diagnostic banner for mobile troubleshooting
+// Unified Real-Time Dispatch Engine (FIFO + Balance Gate + Ringtone Presets + TopUp & KYC)
 (function () {
   const LS_KEY = 'ges_dispatch_local_v1';
   const bc = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('ges_dispatch_channel') : null;
   let fbDb = null;
-  let fbError = null;
+  let currentRingtonePreset = 'chime';
   const listeners = new Set();
 
   function defaultData() {
     return {
-      settings: Object.assign({}, window.GES_CONFIG.DEFAULT_SETTINGS),
+      settings: Object.assign({
+        ringtone: 'chime',
+        payment: { gopay: '', ovo: '', qrisName: 'Go Exspress Sangkura', qrisImg: '' }
+      }, window.GES_CONFIG.DEFAULT_SETTINGS),
       drivers: {
         'drv-demo-1': {
           id: 'drv-demo-1',
           name: 'Abdul Hadi Saputra',
           phone: '081298352951',
           vehicle: 'Avanza · B 1234 GES',
+          plate: 'B 1234 GES',
           pin: '1234',
           balance: 150000,
           active: true,
+          verified: true,
           online: false,
           onlineSince: null,
           busyOrderId: null
@@ -28,15 +32,18 @@
           name: 'Driver Cadangan 2',
           phone: '081200000002',
           vehicle: 'Ertiga · B 5678 GES',
+          plate: 'B 5678 GES',
           pin: '1234',
           balance: 75000,
           active: true,
+          verified: true,
           online: false,
           onlineSince: null,
           busyOrderId: null
         }
       },
-      orders: {}
+      orders: {},
+      topupRequests: {}
     };
   }
 
@@ -52,13 +59,14 @@
       el.style.background = isError ? '#991B1B' : '#065F46';
       el.style.color = '#FFFFFF';
       el.innerHTML = '<span>' + msg + '</span><button type="button" style="background:rgba(255,255,255,0.2);border:none;color:#fff;border-radius:999px;padding:3px 9px;font-size:11px;cursor:pointer;" onclick="this.parentElement.remove()">Tutup</button>';
+      if (!isError) setTimeout(() => { if (el && el.style.background === 'rgb(6, 95, 70)') el.remove(); }, 3500);
     } catch (e) {}
   }
 
   function formatFbError(err) {
     const raw = (err && (err.code || err.message)) ? String(err.code || err.message) : String(err);
     if (/permission/i.test(raw)) {
-      return 'Firebase: Akses ditolak (Permission Denied). Buka Firebase Console → Realtime Database → tab Rules → ubah .read & .write jadi true → klik Publish.';
+      return 'Firebase: Akses ditolak (Permission Denied). Periksa tab Rules di Firebase Console.';
     }
     return 'Firebase Error: ' + raw;
   }
@@ -73,12 +81,24 @@
     );
   }
 
+  function normalize(val) {
+    if (!val || typeof val !== 'object') return defaultData();
+    if (!val.drivers) val.drivers = {};
+    if (!val.orders) val.orders = {};
+    if (!val.topupRequests) val.topupRequests = {};
+    if (!val.settings) val.settings = Object.assign({}, window.GES_CONFIG.DEFAULT_SETTINGS);
+    if (!val.settings.ringtone) val.settings.ringtone = 'chime';
+    if (!val.settings.payment) val.settings.payment = { gopay: '', ovo: '', qrisName: 'Go Exspress Sangkura', qrisImg: '' };
+    currentRingtonePreset = val.settings.ringtone;
+    return val;
+  }
+
   function loadLocal() {
     try {
       const raw = localStorage.getItem(LS_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
-        if (parsed && parsed.drivers && parsed.orders && parsed.settings) return parsed;
+        if (parsed && parsed.drivers && parsed.orders && parsed.settings) return normalize(parsed);
       }
     } catch (e) {}
     const d = defaultData();
@@ -98,39 +118,25 @@
     });
   }
 
-  function normalize(val) {
-    if (!val || typeof val !== 'object') return defaultData();
-    if (!val.drivers) val.drivers = {};
-    if (!val.orders) val.orders = {};
-    if (!val.settings) val.settings = Object.assign({}, window.GES_CONFIG.DEFAULT_SETTINGS);
-    return val;
-  }
-
   function init() {
     if (isFirebaseReady()) {
       try {
         if (!firebase.apps.length) firebase.initializeApp(window.GES_CONFIG.firebaseConfig);
         fbDb = firebase.database();
         fbDb.ref('/').on('value', snap => {
-          fbError = null;
           const val = snap.val();
           if (!val) {
             const seed = defaultData();
-            fbDb.ref('/').set(seed).catch(err => {
-              fbError = err;
-              showToast(formatFbError(err), true);
-            });
+            fbDb.ref('/').set(seed).catch(err => showToast(formatFbError(err), true));
             notify(seed);
           } else {
             notify(normalize(val));
           }
         }, err => {
-          fbError = err;
           console.error('Firebase listen error:', err);
           showToast(formatFbError(err), true);
         });
       } catch (err) {
-        fbError = err;
         showToast(formatFbError(err), true);
       }
     } else {
@@ -145,9 +151,7 @@
     if (fbDb) {
       try {
         const snap = await fbDb.ref('/').once('value');
-        const val = snap.val();
-        if (!val) return defaultData();
-        return normalize(val);
+        return normalize(snap.val());
       } catch (err) {
         showToast(formatFbError(err), true);
         throw err;
@@ -174,9 +178,7 @@
     try {
       const data = await readAll();
       fn(data);
-    } catch (e) {
-      // Error already surfaced via banner
-    }
+    } catch (e) {}
     return () => listeners.delete(fn);
   }
 
@@ -184,7 +186,7 @@
     const minBal = Number((data.settings && data.settings.minDriverBalance) || 20000);
     const excluded = new Set(excludeIds || []);
     return Object.values(data.drivers || {})
-      .filter(d => d && d.active !== false && d.online && !d.busyOrderId && Number(d.balance || 0) >= minBal && !excluded.has(d.id))
+      .filter(d => d && d.active !== false && d.verified !== false && d.online && !d.busyOrderId && Number(d.balance || 0) >= minBal && !excluded.has(d.id))
       .sort((a, b) => (Number(a.onlineSince) || 0) - (Number(b.onlineSince) || 0));
   }
 
@@ -205,7 +207,7 @@
       id,
       createdAt: Date.now(),
       customerName: payload.customerName,
-      customerPhone: payload.customerPhone,
+      customerPhone: payload.customerPhone || '',
       pickup: payload.pickup,
       dropoff: payload.dropoff,
       km: payload.km,
@@ -245,8 +247,8 @@
     order.status = 'accepted';
     order.assignedDriverId = driver.id;
     order.assignedDriverName = driver.name;
-    order.assignedDriverPhone = driver.phone;
-    order.assignedDriverVehicle = driver.vehicle;
+    order.assignedDriverPhone = driver.phone || '';
+    order.assignedDriverVehicle = driver.vehicle || driver.plate || '';
     order.offeredDriverId = null;
     order.offerExpiresAt = null;
     order.acceptedAt = Date.now();
@@ -300,6 +302,7 @@
     const order = data.orders[orderId];
     if (!order) return null;
     order.status = status;
+    if (status === 'completed') order.completedAt = Date.now();
     if ((status === 'completed' || status === 'cancelled') && order.assignedDriverId && data.drivers[order.assignedDriverId]) {
       data.drivers[order.assignedDriverId].busyOrderId = null;
       if (status === 'completed') data.drivers[order.assignedDriverId].onlineSince = Date.now();
@@ -315,8 +318,9 @@
   async function setDriverOnline(driverId, isOnline) {
     const data = await readAll();
     const d = data.drivers[driverId];
-    if (!d) {
-      showToast('Data driver tidak ditemukan di database.', true);
+    if (!d) { showToast('Data driver tidak ditemukan.', true); return null; }
+    if (isOnline && d.verified === false) {
+      showToast('Akun Anda masih menunggu verifikasi Admin.', true);
       return null;
     }
     d.online = Boolean(isOnline);
@@ -333,6 +337,7 @@
     data.drivers[id] = Object.assign({
       id,
       active: true,
+      verified: true,
       online: false,
       onlineSince: null,
       busyOrderId: null,
@@ -342,6 +347,42 @@
     await writeAll(data);
     showToast('Driver berhasil disimpan!', false);
     return data.drivers[id];
+  }
+
+  async function submitDriverRegistration(reg) {
+    const data = await readAll();
+    const id = 'drv-' + Date.now();
+    data.drivers[id] = {
+      id,
+      name: reg.name,
+      plate: reg.plate,
+      vehicle: reg.vehicle || reg.plate,
+      phone: reg.phone || '',
+      photoSelfie: reg.photoSelfie || '',
+      photoVehicle: reg.photoVehicle || '',
+      photoStnk: reg.photoStnk || '',
+      balance: 0,
+      active: false,
+      verified: false,
+      online: false,
+      onlineSince: null,
+      busyOrderId: null,
+      registeredAt: Date.now()
+    };
+    await writeAll(data);
+    showToast('Pendaftaran terkirim! Menunggu verifikasi Admin.', false);
+    return data.drivers[id];
+  }
+
+  async function approveDriver(driverId) {
+    const data = await readAll();
+    const d = data.drivers[driverId];
+    if (!d) return null;
+    d.verified = true;
+    d.active = true;
+    await writeAll(data);
+    showToast('Driver disetujui & aktif!', false);
+    return d;
   }
 
   async function adjustDriverBalance(driverId, delta) {
@@ -386,36 +427,124 @@
     return true;
   }
 
+  async function submitTopupRequest(req) {
+    const data = await readAll();
+    const id = 'top-' + Date.now();
+    if (!data.topupRequests) data.topupRequests = {};
+    data.topupRequests[id] = {
+      id,
+      driverId: req.driverId,
+      driverName: req.driverName,
+      method: req.method,
+      amount: Number(req.amount || 0),
+      note: req.note || '',
+      status: 'pending',
+      createdAt: Date.now()
+    };
+    await writeAll(data);
+    showToast('Permintaan top-up terkirim ke Admin!', false);
+    return data.topupRequests[id];
+  }
+
+  async function approveTopupRequest(reqId) {
+    const data = await readAll();
+    const r = (data.topupRequests || {})[reqId];
+    if (!r || r.status !== 'pending') return null;
+    const d = data.drivers[r.driverId];
+    if (d) d.balance = Math.max(0, Number(d.balance || 0) + Number(r.amount || 0));
+    r.status = 'approved';
+    r.processedAt = Date.now();
+    await writeAll(data);
+    showToast('Top-up disetujui & saldo ditambahkan!', false);
+    return r;
+  }
+
+  async function rejectTopupRequest(reqId) {
+    const data = await readAll();
+    const r = (data.topupRequests || {})[reqId];
+    if (!r) return null;
+    r.status = 'rejected';
+    r.processedAt = Date.now();
+    await writeAll(data);
+    showToast('Permintaan top-up ditolak.', false);
+    return r;
+  }
+
   async function saveSettings(newSettings) {
     const data = await readAll();
     data.settings = Object.assign({}, data.settings, newSettings);
+    if (newSettings.ringtone) currentRingtonePreset = newSettings.ringtone;
     await writeAll(data);
     showToast('Pengaturan operator tersimpan!', false);
     return data.settings;
+  }
+
+  function compressImageToDataUrl(file, maxSide = 520, quality = 0.68) {
+    return new Promise((resolve, reject) => {
+      if (!file) return resolve('');
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('Gagal membaca file gambar'));
+      reader.onload = ev => {
+        const img = new Image();
+        img.onerror = () => reject(new Error('Format gambar tidak valid'));
+        img.onload = () => {
+          let w = img.width, h = img.height;
+          if (w > h && w > maxSide) { h = Math.round(h * maxSide / w); w = maxSide; }
+          else if (h >= w && h > maxSide) { w = Math.round(w * maxSide / h); h = maxSide; }
+          const cv = document.createElement('canvas');
+          cv.width = w; cv.height = h;
+          cv.getContext('2d').drawImage(img, 0, 0, w, h);
+          resolve(cv.toDataURL('image/jpeg', quality));
+        };
+        img.src = ev.target.result;
+      };
+      reader.readAsDataURL(file);
+    });
   }
 
   function fmtRp(n) {
     return 'Rp ' + Math.round(Number(n) || 0).toLocaleString('id-ID');
   }
 
-  function playOfferRing() {
+  // Synthesized ringtone presets controlled by Admin
+  function playOfferRing(overridePreset) {
+    const preset = overridePreset || currentRingtonePreset || 'chime';
     try {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (!AudioCtx) return;
       const ctx = new AudioCtx();
-      [0, 0.28, 0.56].forEach(offset => {
+      const tone = (freq, start, dur, type, vol) => {
         const osc = ctx.createOscillator();
         const gain = ctx.createGain();
-        osc.type = 'triangle';
-        osc.frequency.setValueAtTime(880, ctx.currentTime + offset);
-        osc.frequency.setValueAtTime(1174, ctx.currentTime + offset + 0.11);
-        gain.gain.setValueAtTime(0.22, ctx.currentTime + offset);
-        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + offset + 0.24);
-        osc.connect(gain);
-        gain.connect(ctx.destination);
-        osc.start(ctx.currentTime + offset);
-        osc.stop(ctx.currentTime + offset + 0.25);
-      });
+        osc.type = type || 'triangle';
+        osc.frequency.setValueAtTime(freq, ctx.currentTime + start);
+        gain.gain.setValueAtTime(vol || 0.22, ctx.currentTime + start);
+        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + start + dur);
+        osc.connect(gain); gain.connect(ctx.destination);
+        osc.start(ctx.currentTime + start);
+        osc.stop(ctx.currentTime + start + dur + 0.02);
+      };
+      if (preset === 'urgent') {
+        [0, 0.18, 0.36, 0.62, 0.80].forEach((t, i) => tone(i % 2 === 0 ? 1240 : 980, t, 0.14, 'square', 0.16));
+      } else if (preset === 'double') {
+        [0, 0.12, 0.45, 0.57].forEach(t => tone(1046, t, 0.11, 'sine', 0.26));
+        [0.05, 0.50].forEach(t => tone(1318, t, 0.18, 'triangle', 0.20));
+      } else if (preset === 'soft') {
+        tone(523, 0, 0.35, 'sine', 0.18);
+        tone(659, 0.20, 0.35, 'sine', 0.18);
+        tone(784, 0.40, 0.48, 'sine', 0.20);
+      } else if (preset === 'siren') {
+        [0, 0.26, 0.52].forEach(t => {
+          tone(700, t, 0.12, 'sawtooth', 0.12);
+          tone(1120, t + 0.12, 0.13, 'sawtooth', 0.12);
+        });
+      } else {
+        // default 'chime'
+        [0, 0.28, 0.56].forEach(t => {
+          tone(880, t, 0.24, 'triangle', 0.22);
+          tone(1174, t + 0.10, 0.20, 'triangle', 0.20);
+        });
+      }
       if (navigator.vibrate) navigator.vibrate([250, 120, 250, 120, 350]);
     } catch (e) {}
   }
@@ -434,11 +563,17 @@
     updateOrderStatus,
     setDriverOnline,
     saveDriver,
+    submitDriverRegistration,
+    approveDriver,
     adjustDriverBalance,
     setDriverBalance,
     deleteDriver,
     deleteOrder,
+    submitTopupRequest,
+    approveTopupRequest,
+    rejectTopupRequest,
     saveSettings,
+    compressImageToDataUrl,
     fmtRp,
     playOfferRing
   };
