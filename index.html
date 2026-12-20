@@ -77,6 +77,43 @@
       <div id="topup-req-list" class="space-y-2 text-xs"></div>
     </div>
 
+    <!-- Rekap Harian & Riwayat Top Up per Dompet Digital -->
+    <div class="bg-white rounded-[24px] shadow-card p-5 space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 class="text-sm font-extrabold text-[#0D254F]">Rekap Top Up Hari Ini &amp; Riwayat</h2>
+          <p class="text-[11px] text-slate-500">Cross-check total masuk per dompet digital hari ini</p>
+        </div>
+        <div class="flex gap-1 text-[11px] font-bold">
+          <button type="button" id="btn-tophist-today" class="px-3 py-1 rounded-full bg-[#0D254F] text-white">Hari Ini</button>
+          <button type="button" id="btn-tophist-all" class="px-3 py-1 rounded-full bg-slate-100 text-slate-600">Semua</button>
+        </div>
+      </div>
+      <div class="grid grid-cols-2 sm:grid-cols-5 gap-2 text-center text-xs">
+        <div class="bg-sky-50 border border-sky-200 rounded-2xl p-2.5">
+          <p class="text-[10px] font-bold text-sky-700">GoPay</p>
+          <p id="recap-gopay" class="font-extrabold text-sky-900 mt-0.5">Rp 0</p>
+        </div>
+        <div class="bg-purple-50 border border-purple-200 rounded-2xl p-2.5">
+          <p class="text-[10px] font-bold text-purple-700">OVO</p>
+          <p id="recap-ovo" class="font-extrabold text-purple-900 mt-0.5">Rp 0</p>
+        </div>
+        <div class="bg-orange-50 border border-orange-200 rounded-2xl p-2.5">
+          <p class="text-[10px] font-bold text-[#F06A14]">QRIS</p>
+          <p id="recap-qris" class="font-extrabold text-[#0D254F] mt-0.5">Rp 0</p>
+        </div>
+        <div class="bg-slate-50 border border-slate-200 rounded-2xl p-2.5">
+          <p class="text-[10px] font-bold text-slate-600">Manual</p>
+          <p id="recap-manual" class="font-extrabold text-slate-800 mt-0.5">Rp 0</p>
+        </div>
+        <div class="bg-emerald-50 border border-emerald-200 rounded-2xl p-2.5 col-span-2 sm:col-span-1">
+          <p class="text-[10px] font-bold text-emerald-700">Total Hari Ini</p>
+          <p id="recap-total" class="font-extrabold text-emerald-900 mt-0.5">Rp 0</p>
+        </div>
+      </div>
+      <div id="topup-hist-list" class="space-y-2 text-xs max-h-72 overflow-y-auto pr-1"></div>
+    </div>
+
     <!-- Pending Driver Registrations (KYC) -->
     <div class="bg-white rounded-[24px] shadow-card p-5 space-y-3">
       <h2 class="text-sm font-extrabold text-[#0D254F]">Verifikasi Pendaftaran Driver Baru (KYC)</h2>
@@ -112,6 +149,78 @@
   <script src="js/dispatch-db.js"></script>
   <script>
     let latestQrisImg = '';
+    let topupHistMode = 'today';
+    let lastAdminData = null;
+
+    function fmtTopupTime(ts) {
+      if (!ts) return '-';
+      const dt = new Date(ts);
+      return dt.toLocaleDateString('id-ID', { day: '2-digit', month: 'short' }) + ' · ' + dt.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+    }
+    function isTodayTs(ts) {
+      if (!ts) return false;
+      const d = new Date(ts), n = new Date();
+      return d.getFullYear() === n.getFullYear() && d.getMonth() === n.getMonth() && d.getDate() === n.getDate();
+    }
+    function normWallet(method) {
+      const m = String(method || '').toLowerCase();
+      if (m.includes('gopay')) return 'gopay';
+      if (m.includes('ovo')) return 'ovo';
+      if (m.includes('qris')) return 'qris';
+      return 'manual';
+    }
+    function renderTopupHistory(data) {
+      const allReqs = Object.values(data.topupRequests || {}).sort((a, b) => (b.processedAt || b.createdAt || 0) - (a.processedAt || a.createdAt || 0));
+      let sGopay = 0, sOvo = 0, sQris = 0, sManual = 0;
+      allReqs.forEach(r => {
+        if (r.status === 'approved' && isTodayTs(r.processedAt || r.createdAt)) {
+          const w = normWallet(r.method);
+          const amt = Number(r.amount || 0);
+          if (w === 'gopay') sGopay += amt;
+          else if (w === 'ovo') sOvo += amt;
+          else if (w === 'qris') sQris += amt;
+          else sManual += amt;
+        }
+      });
+      document.getElementById('recap-gopay').textContent = GES_DB.fmtRp(sGopay);
+      document.getElementById('recap-ovo').textContent = GES_DB.fmtRp(sOvo);
+      document.getElementById('recap-qris').textContent = GES_DB.fmtRp(sQris);
+      document.getElementById('recap-manual').textContent = GES_DB.fmtRp(sManual);
+      document.getElementById('recap-total').textContent = GES_DB.fmtRp(sGopay + sOvo + sQris + sManual);
+
+      const filtered = topupHistMode === 'today'
+        ? allReqs.filter(r => r.status !== 'pending' && isTodayTs(r.processedAt || r.createdAt))
+        : allReqs.filter(r => r.status !== 'pending');
+      const badgeCls = { gopay: 'bg-sky-100 text-sky-700', ovo: 'bg-purple-100 text-purple-700', qris: 'bg-orange-100 text-[#F06A14]', manual: 'bg-slate-200 text-slate-700' };
+      document.getElementById('topup-hist-list').innerHTML = filtered.length
+        ? filtered.slice(0, 60).map(r => {
+            const w = normWallet(r.method);
+            const ok = r.status === 'approved';
+            return `<div class="border border-slate-200 bg-slate-50 rounded-xl p-2.5 flex items-center justify-between gap-2">
+              <div class="min-w-0">
+                <p class="font-bold text-[#0D254F] truncate">${r.driverName || '-'} <span class="ml-1 px-2 py-0.5 rounded-full text-[9.5px] font-extrabold uppercase ${badgeCls[w]}">${r.method || 'Manual'}</span></p>
+                <p class="text-[10px] text-slate-500 mt-0.5">${fmtTopupTime(r.processedAt || r.createdAt)} · ${r.note || '-'}</p>
+              </div>
+              <div class="text-right shrink-0">
+                <p class="font-extrabold ${ok ? 'text-emerald-700' : 'text-red-500 line-through'}">${GES_DB.fmtRp(r.amount)}</p>
+                <p class="text-[9.5px] font-bold ${ok ? 'text-emerald-600' : 'text-red-500'}">${ok ? 'Disetujui' : 'Ditolak'}</p>
+              </div>
+            </div>`;
+          }).join('')
+        : `<p class="text-slate-400 text-center py-3">Belum ada riwayat top-up ${topupHistMode === 'today' ? 'hari ini' : ''}.</p>`;
+    }
+    document.getElementById('btn-tophist-today').onclick = () => {
+      topupHistMode = 'today';
+      document.getElementById('btn-tophist-today').className = 'px-3 py-1 rounded-full bg-[#0D254F] text-white';
+      document.getElementById('btn-tophist-all').className = 'px-3 py-1 rounded-full bg-slate-100 text-slate-600';
+      if (lastAdminData) renderTopupHistory(lastAdminData);
+    };
+    document.getElementById('btn-tophist-all').onclick = () => {
+      topupHistMode = 'all';
+      document.getElementById('btn-tophist-all').className = 'px-3 py-1 rounded-full bg-[#0D254F] text-white';
+      document.getElementById('btn-tophist-today').className = 'px-3 py-1 rounded-full bg-slate-100 text-slate-600';
+      if (lastAdminData) renderTopupHistory(lastAdminData);
+    };
 
     document.getElementById('btn-test-admin-ring').onclick = () => {
       GES_DB.playOfferRing(document.getElementById('s-ringtone').value);
@@ -151,6 +260,7 @@
     };
 
     GES_DB.subscribe(data => {
+      lastAdminData = data;
       document.getElementById('s-rate').value = data.settings.ratePerKm;
       document.getElementById('s-comm').value = data.settings.commissionPct;
       document.getElementById('s-minbal').value = data.settings.minDriverBalance;
@@ -185,6 +295,7 @@
         : '<p class="text-slate-400">Tidak ada permintaan top-up menunggu.</p>';
       document.querySelectorAll('[data-app-top]').forEach(b => b.onclick = () => GES_DB.approveTopupRequest(b.dataset.appTop));
       document.querySelectorAll('[data-rej-top]').forEach(b => b.onclick = () => GES_DB.rejectTopupRequest(b.dataset.rejTop));
+      renderTopupHistory(data);
 
       // Pending Driver KYC
       const allDrivers = Object.values(data.drivers || {});
@@ -211,16 +322,29 @@
         : '<p class="text-slate-400">Tidak ada pendaftaran driver baru menunggu verifikasi.</p>';
       document.querySelectorAll('[data-app-drv]').forEach(b => b.onclick = () => GES_DB.approveDriver(b.dataset.appDrv));
 
-      // Active Drivers
+      // Active Drivers (sorted by queueOrder so Admin can shift up/down!)
       const eligible = GES_DB.getEligibleDrivers(data, []);
-      const activeDrvs = allDrivers.filter(d => d.verified !== false);
-      document.getElementById('drv-list').innerHTML = activeDrvs.map(d => {
+      const activeDrvs = allDrivers
+        .filter(d => d.verified !== false)
+        .sort((a, b) => {
+          const qa = (a.queueOrder !== undefined && a.queueOrder !== null) ? Number(a.queueOrder) : 999999;
+          const qb = (b.queueOrder !== undefined && b.queueOrder !== null) ? Number(b.queueOrder) : 999999;
+          if (qa !== qb) return qa - qb;
+          return (Number(a.onlineSince) || 0) - (Number(b.onlineSince) || 0);
+        });
+      document.getElementById('drv-list').innerHTML = activeDrvs.map((d, i) => {
         const qIdx = eligible.findIndex(x => x.id === d.id);
         return `
           <div class="border border-slate-200 rounded-2xl p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div>
-              <p class="font-extrabold text-[#0D254F]">${d.name} <span class="font-normal text-slate-500">· ${d.vehicle}</span></p>
-              <p class="text-slate-500">${d.phone || '-'} · Saldo: <strong class="text-emerald-700">${GES_DB.fmtRp(d.balance)}</strong> · ${d.online ? (qIdx>=0 ? `<span class="text-emerald-600 font-bold">ONLINE (#${qIdx+1})</span>` : '<span class="text-amber-600 font-bold">ONLINE (Sibuk/Saldo kurang)</span>') : '<span class="text-slate-400">Offline</span>'}</p>
+            <div class="flex items-center gap-2.5 min-w-0">
+              <div class="flex flex-col gap-0.5 shrink-0">
+                <button type="button" data-move-drv="${d.id}" data-dir="-1" ${i === 0 ? 'disabled' : ''} class="w-7 h-6 rounded-lg border border-slate-300 bg-slate-50 text-[#0D254F] font-extrabold text-[11px] disabled:opacity-30">↑</button>
+                <button type="button" data-move-drv="${d.id}" data-dir="1" ${i === activeDrvs.length - 1 ? 'disabled' : ''} class="w-7 h-6 rounded-lg border border-slate-300 bg-slate-50 text-[#0D254F] font-extrabold text-[11px] disabled:opacity-30">↓</button>
+              </div>
+              <div class="min-w-0">
+                <p class="font-extrabold text-[#0D254F] truncate"><span class="inline-block mr-1 px-1.5 py-0.5 rounded bg-[#0D254F]/10 text-[#0D254F] text-[10px]">#${i+1}</span>${d.name} <span class="font-normal text-slate-500">· ${d.vehicle}</span></p>
+                <p class="text-slate-500">${d.phone || '-'} · Saldo: <strong class="text-emerald-700">${GES_DB.fmtRp(d.balance)}</strong> · ${d.online ? (qIdx>=0 ? `<span class="text-emerald-600 font-bold">ONLINE (Siap #${qIdx+1})</span>` : '<span class="text-amber-600 font-bold">ONLINE (Sibuk/Saldo kurang)</span>') : '<span class="text-slate-400">Offline</span>'}</p>
+              </div>
             </div>
             <div class="flex flex-wrap gap-1.5">
               <button data-topup="${d.id}" data-amt="50000" class="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 font-bold border border-emerald-200">+50rb</button>
@@ -230,7 +354,8 @@
             </div>
           </div>`;
       }).join('');
-      document.querySelectorAll('[data-topup]').forEach(b => b.onclick = () => GES_DB.adjustDriverBalance(b.dataset.topup, Number(b.dataset.amt)));
+      document.querySelectorAll('[data-move-drv]').forEach(b => b.onclick = () => GES_DB.swapDriverOrder(b.dataset.moveDrv, Number(b.dataset.dir)));
+      document.querySelectorAll('[data-topup]').forEach(b => b.onclick = () => GES_DB.adjustDriverBalance(b.dataset.topup, Number(b.dataset.amt), 'Manual'));
       document.querySelectorAll('[data-edit-drv]').forEach(b => b.onclick = async () => {
         const d = data.drivers[b.dataset.editDrv];
         if (!d) return;
@@ -252,6 +377,11 @@
         : '<p class="text-slate-400">Belum ada pesanan masuk.</p>';
       document.querySelectorAll('[data-del-ord]').forEach(b => b.onclick = async () => { if (confirm('Hapus riwayat order ini?')) await GES_DB.deleteOrder(b.dataset.delOrd); });
     });
+
+    // Otomatis oper order ke urutan driver berikutnya bila timeout tawar habis
+    setInterval(() => {
+      if (GES_DB && typeof GES_DB.checkExpiredOffers === 'function') GES_DB.checkExpiredOffers();
+    }, 2000);
   </script>
   <script>if('serviceWorker' in navigator){window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));}</script>
 </body>
