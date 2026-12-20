@@ -1,4 +1,4 @@
-const CACHE = 'ges-admin-v7';
+const CACHE = 'ges-admin-v8';
 const ASSETS = ['./', './index.html', './css/styles.css', './js/config.js', './js/dispatch-db.js', './manifest.webmanifest', './logo-192.png', './logo.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS)).catch(()=>{}));
