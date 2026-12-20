@@ -187,7 +187,12 @@
     const excluded = new Set(excludeIds || []);
     return Object.values(data.drivers || {})
       .filter(d => d && d.active !== false && d.verified !== false && d.online && !d.busyOrderId && Number(d.balance || 0) >= minBal && !excluded.has(d.id))
-      .sort((a, b) => (Number(a.onlineSince) || 0) - (Number(b.onlineSince) || 0));
+      .sort((a, b) => {
+        const qa = (a.queueOrder !== undefined && a.queueOrder !== null) ? Number(a.queueOrder) : 999999;
+        const qb = (b.queueOrder !== undefined && b.queueOrder !== null) ? Number(b.queueOrder) : 999999;
+        if (qa !== qb) return qa - qb;
+        return (Number(a.onlineSince) || 0) - (Number(b.onlineSince) || 0);
+      });
   }
 
   function calcCommission(fare, settings) {
@@ -385,13 +390,32 @@
     return d;
   }
 
-  async function adjustDriverBalance(driverId, delta) {
+  async function adjustDriverBalance(driverId, delta, methodLabel) {
     const data = await readAll();
     const d = data.drivers[driverId];
     if (!d) return null;
-    d.balance = Math.max(0, Number(d.balance || 0) + Number(delta || 0));
-    await writeAll(data);
-    showToast('Saldo driver diperbarui!', false);
+    const amt = Number(delta || 0);
+    d.balance = Math.max(0, Number(d.balance || 0) + amt);
+    const updates = { ['drivers/' + driverId + '/balance']: d.balance };
+    if (amt > 0) {
+      if (!data.topupRequests) data.topupRequests = {};
+      const rid = 'top-' + Date.now();
+      const rec = {
+        id: rid,
+        driverId: d.id,
+        driverName: d.name,
+        method: methodLabel || 'Manual',
+        amount: amt,
+        note: 'Top-up cepat oleh Admin',
+        status: 'approved',
+        createdAt: Date.now(),
+        processedAt: Date.now()
+      };
+      data.topupRequests[rid] = rec;
+      updates['topupRequests/' + rid] = rec;
+    }
+    await writePaths(updates, data);
+    showToast('Saldo driver ditambah & dicatat di riwayat!', false);
     return d;
   }
 
@@ -451,11 +475,18 @@
     const r = (data.topupRequests || {})[reqId];
     if (!r || r.status !== 'pending') return null;
     const d = data.drivers[r.driverId];
-    if (d) d.balance = Math.max(0, Number(d.balance || 0) + Number(r.amount || 0));
+    const updates = {
+      ['topupRequests/' + reqId + '/status']: 'approved',
+      ['topupRequests/' + reqId + '/processedAt']: Date.now()
+    };
+    if (d) {
+      d.balance = Math.max(0, Number(d.balance || 0) + Number(r.amount || 0));
+      updates['drivers/' + d.id + '/balance'] = d.balance;
+    }
     r.status = 'approved';
     r.processedAt = Date.now();
-    await writeAll(data);
-    showToast('Top-up disetujui & saldo ditambahkan!', false);
+    await writePaths(updates, data);
+    showToast('Top-up disetujui & saldo langsung bertambah!', false);
     return r;
   }
 
@@ -549,6 +580,51 @@
     } catch (e) {}
   }
 
+
+  let checkingExpired = false;
+  async function checkExpiredOffers() {
+    if (checkingExpired) return;
+    checkingExpired = true;
+    try {
+      const data = await readAll();
+      const now = Date.now();
+      const expired = Object.values(data.orders || {}).filter(
+        o => o && o.status === 'offering' && o.offeredDriverId && o.offerExpiresAt && now >= Number(o.offerExpiresAt)
+      );
+      for (const ord of expired) {
+        await passOrder(ord.id, ord.offeredDriverId);
+      }
+    } catch (e) {}
+    finally { checkingExpired = false; }
+  }
+
+  async function swapDriverOrder(driverId, dir) {
+    const data = await readAll();
+    const active = Object.values(data.drivers || {})
+      .filter(d => d && d.verified !== false)
+      .sort((a, b) => {
+        const qa = (a.queueOrder !== undefined && a.queueOrder !== null) ? Number(a.queueOrder) : 999999;
+        const qb = (b.queueOrder !== undefined && b.queueOrder !== null) ? Number(b.queueOrder) : 999999;
+        if (qa !== qb) return qa - qb;
+        return (Number(a.onlineSince) || 0) - (Number(b.onlineSince) || 0);
+      });
+    const idx = active.findIndex(d => d.id === driverId);
+    const targetIdx = idx + dir;
+    if (idx < 0 || targetIdx < 0 || targetIdx >= active.length) return null;
+    // Normalize queueOrder sequentially then swap
+    const tmp = active[idx];
+    active[idx] = active[targetIdx];
+    active[targetIdx] = tmp;
+    const updates = {};
+    active.forEach((d, i) => {
+      d.queueOrder = i + 1;
+      updates['drivers/' + d.id + '/queueOrder'] = i + 1;
+    });
+    await writePaths(updates, data);
+    showToast('Urutan antrean driver diperbarui!', false);
+    return active;
+  }
+
   init();
 
   window.GES_DB = {
@@ -572,6 +648,8 @@
     submitTopupRequest,
     approveTopupRequest,
     rejectTopupRequest,
+    swapDriverOrder,
+    checkExpiredOffers,
     saveSettings,
     compressImageToDataUrl,
     fmtRp,
