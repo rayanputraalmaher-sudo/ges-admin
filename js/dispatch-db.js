@@ -215,6 +215,7 @@
       customerPhone: payload.customerPhone || '',
       pickup: payload.pickup,
       dropoff: payload.dropoff,
+      stops: Array.isArray(payload.stops) && payload.stops.length ? payload.stops : [payload.dropoff],
       km: payload.km,
       fareDist: payload.fareDist,
       toll: payload.toll || 0,
@@ -581,6 +582,33 @@
   }
 
 
+
+  async function updateOrderStops(orderId, stops, km, fareDist, total) {
+    const data = await readAll();
+    const order = data.orders[orderId];
+    if (!order || !Array.isArray(stops) || !stops.length) return null;
+    const finalDrop = stops[stops.length - 1];
+    const commission = calcCommission(fareDist, data.settings);
+    order.stops = stops;
+    order.dropoff = finalDrop;
+    order.km = km;
+    order.fareDist = fareDist;
+    order.total = total;
+    order.commission = commission;
+    order.updatedAt = Date.now();
+    await writePaths({
+      ['orders/' + orderId + '/stops']: stops,
+      ['orders/' + orderId + '/dropoff']: finalDrop,
+      ['orders/' + orderId + '/km']: km,
+      ['orders/' + orderId + '/fareDist']: fareDist,
+      ['orders/' + orderId + '/total']: total,
+      ['orders/' + orderId + '/commission']: commission,
+      ['orders/' + orderId + '/updatedAt']: order.updatedAt
+    }, data);
+    showToast('Tujuan & tarif berhasil diperbarui!', false);
+    return order;
+  }
+
   let checkingExpired = false;
   async function checkExpiredOffers() {
     if (checkingExpired) return;
@@ -648,6 +676,7 @@
     submitTopupRequest,
     approveTopupRequest,
     rejectTopupRequest,
+    updateOrderStops,
     swapDriverOrder,
     checkExpiredOffers,
     saveSettings,
